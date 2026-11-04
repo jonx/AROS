@@ -147,10 +147,13 @@ fi
 # Due to a bug in autoconf check for c++ compiler first.
 # For mor info see, http://osdir.com/ml/bug-autoconf-gnu/2010-05/msg00001.html.
 AC_PROG_CXX([${host_cxx_compilers}])
-CXX_BASE=$CXX
+# Autoconf 2.72+ may append a language standard flag to CXX and CC, e.g.
+# "gcc -std=gnu23". Keep the bare executable name separately: it is what
+# the toolchain family probe and the kernel compiler names are derived from.
+CXX_BASE=`echo "$CXX" | sed 's/[[[:space:]]].*$//'`
 AC_PATH_PROG(CXX,$CXX)
 AC_PROG_CC([${host_c_compilers}])
-CC_BASE=$CC
+CC_BASE=`echo "$CC" | sed 's/[[[:space:]]].*$//'`
 AC_PROG_CPP
 CPP_BASE=$CPP
 AC_PATH_PROG(CC,$CC)

@@ -1139,7 +1139,7 @@ APTR InternalAllocPooled(APTR poolHeader, IPTR memSize, ULONG flags, struct Trac
 
     if (pool->pool.PoolMagic != POOL_MAGIC)
     {
-        PoolManagerAlert(PME_ALLOC_INV_POOL, AT_DeadEnd, memSize, NULL, NULL, poolHeader);
+        PoolManagerAlert(PME_ALLOC_INV_POOL, AT_DeadEnd, memSize, NULL, NULL, poolHeader, loc);
     }
 
     if (pool->pool.Requirements & MEMF_SEM_PROTECTED)
@@ -1338,7 +1338,7 @@ void InternalFreePooled(APTR poolHeader, APTR memory, IPTR memSize, struct Trace
     (freeStart < mh->mh_Lower) || (freeStart + freeSize > mh->mh_Upper))
     {
         /* Something is wrong. */
-        PoolManagerAlert(PME_FREE_NO_CHUNK, 0, memSize, memory, NULL, NULL);
+        PoolManagerAlert(PME_FREE_NO_CHUNK, 0, memSize, memory, NULL, NULL, loc);
     }
     else
     {
@@ -1348,12 +1348,12 @@ void InternalFreePooled(APTR poolHeader, APTR memory, IPTR memSize, struct Trace
 
         if (pool->pool.PoolMagic != POOL_MAGIC)
         {
-            PoolManagerAlert(PME_FREE_INV_POOL, AT_DeadEnd, memSize, memory, poolHeaderMH, NULL);
+            PoolManagerAlert(PME_FREE_INV_POOL, AT_DeadEnd, memSize, memory, poolHeaderMH, NULL, loc);
         }
 
         if (poolHeaderMH != poolHeader)
         {
-            PoolManagerAlert(PME_FREE_MXD_POOL, 0, memSize, memory, poolHeaderMH, poolHeader);
+            PoolManagerAlert(PME_FREE_MXD_POOL, 0, memSize, memory, poolHeaderMH, poolHeader, loc);
         }
 
         if (pool->pool.Requirements & MEMF_SEM_PROTECTED)
@@ -1435,7 +1435,7 @@ ULONG checkMemHandlers(struct checkMemHandlersState *cmhs, struct ExecBase *SysB
     return MEM_DID_NOTHING;
 }
 
-void PoolManagerAlert(ULONG code, ULONG flags, IPTR memSize, APTR memory, APTR poolHeaderMH, APTR poolHeader)
+void PoolManagerAlert(ULONG code, ULONG flags, IPTR memSize, APTR memory, APTR poolHeaderMH, APTR poolHeader, struct TraceLocation *loc)
 {
    /*
     * TODO: the following should actually be printed as part of the alert.
@@ -1480,6 +1480,10 @@ void PoolManagerAlert(ULONG code, ULONG flags, IPTR memSize, APTR memory, APTR p
         break;
     }
 
+   /* The alert's own location is inside exec; the caller of the pool
+    * function names the owner of the bad block. */
+   if (loc)
+       bug("[MM] %s() called from %p\n", loc->function, loc->caller);
 
    Alert(AN_BadFreeAddr | flags);
 }

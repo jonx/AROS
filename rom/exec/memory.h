@@ -103,7 +103,7 @@ IPTR nommu_AvailMem(ULONG attributes, struct ExecBase *SysBase);
 #define PME_ALLOC_INV_POOL      4
 #define PME_DEL_POOL_INV_POOL   5
 
-void PoolManagerAlert(ULONG code, ULONG flags, IPTR memSize, APTR memory, APTR poolHeaderMH, APTR poolHeader);
+void PoolManagerAlert(ULONG code, ULONG flags, IPTR memSize, APTR memory, APTR poolHeaderMH, APTR poolHeader, struct TraceLocation *loc);
 
 #define BLOCK_TOTAL \
 ((sizeof(struct Block)+AROS_WORSTALIGN-1)&~(AROS_WORSTALIGN-1))

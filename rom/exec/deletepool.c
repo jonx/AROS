@@ -71,7 +71,7 @@
 
             if (pool->PoolMagic != POOL_MAGIC)
             {
-                PoolManagerAlert(PME_DEL_POOL_INV_POOL, 0, 0, NULL, NULL, poolHeader);
+                PoolManagerAlert(PME_DEL_POOL_INV_POOL, 0, 0, NULL, NULL, poolHeader, &tp);
             }
             else
             {

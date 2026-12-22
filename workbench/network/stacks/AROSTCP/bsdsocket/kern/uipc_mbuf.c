@@ -116,7 +116,8 @@ struct mbconf mbconf = {
     256,				/* # of mbufs to allocate at a time */
     32,				/* # of clusters to allocate at a time */
     4096,				/* maximum memory to use (in kilobytes) - baseline;
-					   raised per-MTU by mb_autosize() */
+					   raised with the memory (mb_base_kb()) and
+					   per MTU (mb_autosize()) */
     2048				/* size of the mbuf cluster */
 };
 #endif
@@ -259,6 +260,36 @@ mb_check_conf(void *dp, IPTR newvalue)
 #endif
 #define MB_STD_MTU      1500		/* standard Ethernet payload */
 #define MB_MEM_DIVISOR  8		/* use at most 1/8 of free RAM for clusters */
+#define MB_BASE_DIVISOR 256		/* the standard pool: 1/256 of free RAM... */
+#define MB_BASE_MAX     65536		/* ...up to 64 MB (in kilobytes) */
+
+/*
+ * mb_base_kb() - the pool cap for standard frames. The pool only takes from
+ * the system what it needs, so the cap costs nothing while it is not reached,
+ * but TCP's buffer autosizing shares 3/8 of it between all connections
+ * (tcp_autobuf_grow()): with 4 MB whatever the machine, a few idle
+ * connections of a browser left each new one a quarter of its window. From
+ * 1 GB of free memory the cap follows the memory. A cap that KW_MBUF_CONF set
+ * is not touched. Worked out once, before the pool starts to grow.
+ */
+static ULONG
+mb_base_kb(void)
+{
+    static ULONG base = 0;
+
+    if(base == 0) {
+        base = MB_MAXMEM_BASE;
+        if(mbconf.maxmem == MB_MAXMEM_BASE) {
+            u_long kb = (u_long)(AvailMem(MEMF_ANY) >> 10) / MB_BASE_DIVISOR;
+
+            if(kb > MB_BASE_MAX)
+                kb = MB_BASE_MAX;
+            if(kb > base)
+                base = (ULONG)kb;
+        }
+    }
+    return base;
+}
 
 void
 mb_autosize(ULONG mtu)
@@ -274,7 +305,7 @@ mb_autosize(ULONG mtu)
         clusters_per_frame = 1;
 
     /* scale the fixed baseline pool by the per-frame cluster count */
-    want_kb = MB_MAXMEM_BASE * clusters_per_frame;
+    want_kb = mb_base_kb() * clusters_per_frame;
 
     /* never commit more than a fraction of the memory actually free */
     avail_kb = (ULONG)(AvailMem(MEMF_ANY) >> 10);
@@ -283,8 +314,8 @@ mb_autosize(ULONG mtu)
         want_kb = cap_kb;
 
     /* but always keep at least the baseline, even on a tiny machine */
-    if(want_kb < MB_MAXMEM_BASE)
-        want_kb = MB_MAXMEM_BASE;
+    if(want_kb < mb_base_kb())
+        want_kb = mb_base_kb();
 
     if(want_kb > mbconf.maxmem) {
         mbconf.maxmem = want_kb;
@@ -323,6 +354,10 @@ mbinit(void)
      */
     if(initialized)
         return TRUE;
+
+    /* before the protocols start: TCP's ceilings follow the cap */
+    if(mbconf.maxmem == MB_MAXMEM_BASE)
+        mbconf.maxmem = mb_base_kb();
 
     MBUF_LOCK();
     /*

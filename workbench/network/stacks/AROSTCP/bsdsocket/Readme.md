@@ -218,7 +218,8 @@ nesting depth.
 ### 3.3 Memory management
 
 **mbufs** (`uipc_mbuf.c`) back all packet and address storage. Allocation is bounded by a
-configuration (`mbconf`): a base memory cap of **4 MB** (1 MB on m68k) and a **2 KB** cluster size,
+configuration (`mbconf`): a base memory cap of 1/256 of the free memory, from **4 MB** (1 MB on m68k)
+to 64 MB (`mb_base_kb()`; a cap set by `MBUF_CONF` is kept), and a **2 KB** cluster size,
 with mbufs and clusters allocated in chunks. Free lists are protected by the pool's own lock (`MBUF_LOCK()`). When an interface
 comes up advertising a large MTU, `mb_autosize` raises the cluster cap in proportion to the clusters
 a frame of that MTU needs — grow-only, and clamped to a fraction of free memory — so a jumbo
@@ -262,7 +263,7 @@ little memory there is), so a buffer that grows is a lasting claim on system mem
 - the ceilings are set when the stack starts from the memory free then (`AvailMem()`): **off (0)
   below 16 MB free**, else 1/64 of it, at most 1 MB (`TCP_AUTOBUF_MINFREE`, `TCP_AUTOBUF_DIV`,
   `TCP_AUTOBUF_MAX` in `tcp_subr.c`) and what the budget below gives one buffer (768 KB with the
-  4 MB pool); a ceiling no larger than the default buffer grows nothing;
+  4 MB pool, 1 MB from 1.4 GB free); a ceiling no larger than the default buffer grows nothing;
 - what the pool may use is what it holds plus what it may still take without leaving less than
   16 MB free, within `mbconf.maxmem`, with free memory read each time a buffer is to grow
   (`tcp_autobuf_pool()`);
@@ -1338,7 +1339,7 @@ Properties the implementation provides:
   by side; everything a protocol does is still single-threaded. `developer/debug/test/smp/SMP-Net` exercises
   the SMP paths.
 - **Non-blocking allocation.** `M_WAIT`/`M_WAITOK` do not block (§3.3); allocations fail with
-  `ENOBUFS` once the mbuf cap (4 MB; 1 MB on m68k) or the general pool is exhausted rather than
+  `ENOBUFS` once the mbuf cap (4 to 64 MB; 1 MB on m68k) or the general pool is exhausted rather than
   waiting for memory to be freed.
 - **x86_64 checksum requires SSE2.** Only the SSE2 checksum is compiled on x86_64, with no scalar
   fallback. SSE2 is baseline on all x86_64 CPUs, so this is not a practical restriction.

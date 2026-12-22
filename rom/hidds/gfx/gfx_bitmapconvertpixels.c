@@ -146,6 +146,68 @@
 
 /****************************************************************************************/
 
+#if !defined(__mc68000)
+/* One colour channel on its way from one 32-bit format to another */
+struct channel32
+{
+    ULONG   srcmask, dstmask;
+    ULONG   left, right;            /* one of the two is 0 */
+};
+
+static void channel32_init(struct channel32 *c, ULONG srcmask, ULONG dstmask, LONG diff)
+{
+    c->srcmask = srcmask;
+    c->dstmask = dstmask;
+    /* a channel one of the formats does not have: its shift means nothing */
+    if (!srcmask || !dstmask)
+        diff = 0;
+    c->left  = (diff > 0) ? diff : 0;
+    c->right = (diff < 0) ? -diff : 0;
+}
+
+#define CHANNEL32(pix, c)   ((((pix) & (c).srcmask) << (c).left >> (c).right) & (c).dstmask)
+
+/*
+ * true_to_true for two formats of four bytes in the CPU's order. It gives the
+ * same pixels; the loop has no decision per pixel, so the compiler can turn
+ * several at a time. A window drawn from 8-bit pixels on a display of 10 bits
+ * per colour goes through here.
+ */
+static VOID true32_to_true32(struct pHidd_BitMap_ConvertPixels *msg)
+{
+    INIT_VARS()
+    INIT_FMTVARS()
+    struct channel32    a, r, g, b;
+    ULONG               opaque = srcfmt->alpha_mask ? 0 : dstfmt->alpha_mask;
+    LONG                x, y, width = msg->width;
+
+    channel32_init(&a, srcfmt->alpha_mask, dstfmt->alpha_mask, srcfmt->alpha_shift - dstfmt->alpha_shift);
+    channel32_init(&r, srcfmt->red_mask,   dstfmt->red_mask,   srcfmt->red_shift   - dstfmt->red_shift);
+    channel32_init(&g, srcfmt->green_mask, dstfmt->green_mask, srcfmt->green_shift - dstfmt->green_shift);
+    channel32_init(&b, srcfmt->blue_mask,  dstfmt->blue_mask,  srcfmt->blue_shift  - dstfmt->blue_shift);
+
+    for (y = 0; y < msg->height; y++)
+    {
+        const ULONG *s = (const ULONG *)src;
+        ULONG       *d = (ULONG *)dst;
+
+        for (x = 0; x < width; x++)
+        {
+            ULONG pix = s[x];
+
+            d[x] = opaque | CHANNEL32(pix, a) | CHANNEL32(pix, r) | CHANNEL32(pix, g) | CHANNEL32(pix, b);
+        }
+        src += msg->srcMod;
+        dst += msg->dstMod;
+    }
+
+    *msg->srcPixels = src;
+    *msg->dstBuf    = dst;
+}
+#endif
+
+/****************************************************************************************/
+
 static VOID true_to_true(OOP_Class *cl, OOP_Object *o,
                          struct pHidd_BitMap_ConvertPixels *msg)
 {
@@ -155,8 +217,15 @@ static VOID true_to_true(OOP_Class *cl, OOP_Object *o,
     INIT_FMTVARS()
     
     LONG x, y;
-    
-    
+
+#if !defined(__mc68000)
+    if (srcfmt->bytes_per_pixel == 4 && dstfmt->bytes_per_pixel == 4)
+    {
+        true32_to_true32(msg);
+        return;
+    }
+#endif
+
     alpha_diff    = srcfmt->alpha_shift    - dstfmt->alpha_shift;
     red_diff     = srcfmt->red_shift     - dstfmt->red_shift;
     green_diff  = srcfmt->green_shift    - dstfmt->green_shift;

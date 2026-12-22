@@ -69,6 +69,9 @@ static LONG tlsslot;
 // identifier above the table instead, counted up and kept in a second slot.
 static LONG idslot;
 static pthread_t foreignids;
+// Its clean-up handlers are its own too: a third slot holds the newest one,
+// and each handler's mln_Pred the one before.
+static LONG cleanupslot;
 #endif
 
 //
@@ -196,6 +199,83 @@ pthread_t GetForeignThreadId(void)
 #else
     return 0;
 #endif
+}
+
+// Make handler the calling task's newest clean-up handler. A task that is not
+// a pthread must not use a record of threads[]: any number of such tasks can
+// be in here at once, also those of other programs when a shared library is
+// linked with this. FALSE if it cannot be stored.
+static BOOL PushCleanup(CleanupHandler *handler)
+{
+    pthread_t thread = GetThreadId(GET_THIS_TASK);
+
+#if defined(__AROS__)
+    if (thread == PTHREAD_THREADS_MAX)
+    {
+        struct Library *TaskResBase;
+
+        if (!cleanupslot)
+        {
+            ObtainSemaphore(&tls_sem);
+            if (!tlstaskres)
+                tlstaskres = OpenResource("task.resource");
+            if (!cleanupslot && (TaskResBase = tlstaskres))
+                cleanupslot = AllocTaskStorageSlot();
+            ReleaseSemaphore(&tls_sem);
+            if (!cleanupslot)
+                return FALSE;
+        }
+
+        TaskResBase = tlstaskres;
+        handler->node.mln_Pred = (struct MinNode *)GetTaskStorageSlot(cleanupslot);
+        return SetTaskStorageSlot(cleanupslot, (IPTR)handler);
+    }
+#endif
+
+    AddTail((struct List *)&GetThreadInfo(thread == PTHREAD_THREADS_MAX ? 0 : thread)->cleanup,
+            (struct Node *)handler);
+    return TRUE;
+}
+
+// Take the calling task's newest clean-up handler off, NULL if it has none.
+CleanupHandler *PopCleanup(void)
+{
+    pthread_t thread = GetThreadId(GET_THIS_TASK);
+
+#if defined(__AROS__)
+    if (thread == PTHREAD_THREADS_MAX)
+    {
+        struct Library *TaskResBase = tlstaskres;
+        CleanupHandler *handler;
+
+        if (!cleanupslot)
+            return NULL;
+        handler = (CleanupHandler *)GetTaskStorageSlot(cleanupslot);
+        if (handler)
+            SetTaskStorageSlot(cleanupslot, (IPTR)handler->node.mln_Pred);
+        return handler;
+    }
+#endif
+
+    return (CleanupHandler *)RemTail(
+        (struct List *)&GetThreadInfo(thread == PTHREAD_THREADS_MAX ? 0 : thread)->cleanup);
+}
+
+// FALSE if there is no memory for the record: do not pop it then
+static BOOL RegisterCleanup(void (*routine)(void *), void *arg)
+{
+    CleanupHandler *handler = malloc(sizeof(CleanupHandler));
+
+    if (handler == NULL)
+        return FALSE;
+
+    handler->routine = routine;
+    handler->arg = arg;
+    if (PushCleanup(handler))
+        return TRUE;
+
+    free(handler);
+    return FALSE;
 }
 
 pthread_t GetThreadId(struct Task *task)
@@ -2221,9 +2301,11 @@ static void OnceCleanup(void *arg)
         pthread_spin_lock(&once_control->lock);
         if (!once_control->done)
         {
-            pthread_cleanup_push(OnceCleanup, once_control);
+            BOOL registered = RegisterCleanup(OnceCleanup, once_control);
+
             (*init_routine)();
-            pthread_cleanup_pop(0);
+            if (registered)
+                pthread_cleanup_pop(0);
             once_control->done = TRUE;
         }
         pthread_spin_unlock(&once_control->lock);
@@ -2617,24 +2699,10 @@ static void OnceCleanup(void *arg)
 
 *****************************************************************************/
 {
-    ThreadInfo *inf;
-    CleanupHandler *handler;
-
     D(bug("%s(%p, %p)\n", __FUNCTION__, routine, arg));
 
-    if (routine == NULL)
-        return;
-
-    handler = malloc(sizeof(CleanupHandler));
-
-    if (handler == NULL)
-        return;
-
-    inf = GetSelfInfo();
-
-    handler->routine = routine;
-    handler->arg = arg;
-    AddTail((struct List *)&inf->cleanup, (struct Node *)handler);
+    if (routine != NULL)
+        RegisterCleanup(routine, arg);
 }
 
 /****************************************************************************
@@ -2670,13 +2738,11 @@ static void OnceCleanup(void *arg)
 
 *****************************************************************************/
 {
-    ThreadInfo *inf;
     CleanupHandler *handler;
 
     D(bug("%s(%d)\n", __FUNCTION__, execute));
 
-    inf = GetSelfInfo();
-    handler = (CleanupHandler *)RemTail((struct List *)&inf->cleanup);
+    handler = PopCleanup();
 
     if (handler && handler->routine && execute)
         handler->routine(handler->arg);
@@ -2826,6 +2892,14 @@ void __pthread_Exit_Func(void)
         SetTaskStorageSlot(idslot, 0);
         FreeTaskStorageSlot(idslot);
         idslot = 0;
+    }
+    if (cleanupslot)
+    {
+        struct Library *TaskResBase = tlstaskres;
+
+        SetTaskStorageSlot(cleanupslot, 0);
+        FreeTaskStorageSlot(cleanupslot);
+        cleanupslot = 0;
     }
 #endif
 }

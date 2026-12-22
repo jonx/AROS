@@ -4,7 +4,9 @@
     pthread_self() in tasks that pthread_create() did not start: every such
     task has to get an identifier of its own, the same one on every call.
     A lock that records its owner as a pthread_t (PhysicsFS does) gives no
-    exclusion between two tasks that both read 0.
+    exclusion between two tasks that both read 0. Its clean-up handlers are
+   its own as well: pthread_once() registers one, and two programs may be in
+   the same shared library's pthread_once() at the same time.
 */
 
 #include <proto/exec.h>
@@ -28,6 +30,8 @@ struct report
     int equal;
     int join;
     int cancelstate;
+    int cleaned[2];
+    int order;
 };
 
 static struct report reports[SUBTASKS];
@@ -42,6 +46,18 @@ static void check(int ok, const char *what)
         failed = 1;
 }
 
+static void subclean(void *arg)
+{
+    struct report *r = (struct report *)FindTask(NULL)->tc_UserData;
+
+    /* the caller's own handler, and the newest one first */
+    if (arg == &r->cleaned[1] && !r->order)
+        r->order = 1;
+    else if (arg == &r->cleaned[0] && r->order == 1)
+        r->order = 2;
+    (*(int *)arg)++;
+}
+
 /* A plain DOS process. It stays until the program has read every report,
    so that all the tasks compared exist at the same time. */
 static void subtask(void)
@@ -53,9 +69,16 @@ static void subtask(void)
     r->equal = pthread_equal(r->first, r->second);
     r->join = pthread_join(r->first, NULL);
     r->cancelstate = pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, NULL);
+    pthread_cleanup_push(subclean, &r->cleaned[0]);
+    pthread_cleanup_push(subclean, &r->cleaned[1]);
 
     Signal(r->parent, r->donemask);
     Wait(SIGBREAKF_CTRL_C);
+
+    /* every other subtask has pushed its handlers by now */
+    pthread_cleanup_pop(1);
+    pthread_cleanup_pop(1);
+    pthread_cleanup_pop(1);
 
     Forbid();
     Signal(r->parent, r->donemask);
@@ -140,6 +163,8 @@ int main(void)
     {
         Signal(&procs[i]->pr_Task, SIGBREAKF_CTRL_C);
         Wait(1UL << sigbit);
+        check(reports[i].order == 2 && reports[i].cleaned[0] == 1 && reports[i].cleaned[1] == 1,
+              "a subtask runs its own cleanup handlers, the newest first");
     }
     FreeSignal(sigbit);
 

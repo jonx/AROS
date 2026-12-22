@@ -59,8 +59,8 @@
         and fail.
 
     BUGS
-        Cancellation state and cleanup handlers of a task this runtime did
-        not create are still those of the initial task.
+        The cancellation state of a task this runtime did not create is still
+        that of the initial task.
 
     SEE ALSO
         pthread_equal(),

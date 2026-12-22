@@ -81,7 +81,7 @@
     inf->ret = value_ptr;
 
     // execute the clean-up handlers
-    while ((handler = (CleanupHandler *)RemTail((struct List *)&inf->cleanup)))
+    while ((handler = PopCleanup()))
         if (handler->routine)
             handler->routine(handler->arg);
 

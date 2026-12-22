@@ -138,6 +138,7 @@ extern int SemaphoreIsMine(struct SignalSemaphore *sem);
 extern ThreadInfo *GetThreadInfo(pthread_t thread);
 extern pthread_t GetThreadId(struct Task *task);
 extern ThreadInfo *GetSelfInfo(void);
+extern CleanupHandler *PopCleanup(void);
 extern pthread_t GetForeignThreadId(void);
 extern void **GetTLSValues(BOOL create);
 

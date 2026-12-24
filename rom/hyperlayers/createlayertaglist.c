@@ -442,19 +442,7 @@ struct Layer *CreateLayerTagList(struct Layer_Info *li, struct BitMap *bm, LONG 
        * layer is to be visible
        */
 
-      /*
-       * Does this layer have a layer in front of it?
-       * If yes, then take that layer's VisibleRegion and
-       * cut out that layer's shape. This is then the
-       * VisibleRegion of my layer.
-       */
-      if (l->front)
-      {
-        SetRegion(l->front->VisibleRegion, l->VisibleRegion);
-        ClearRegionRegion(OCCLUDESHAPE(l->front), l->VisibleRegion);
-      }
-      else
-        SetRegion(li->check_lp->shape, l->VisibleRegion);
+      _RegionAtDepth(l, l->VisibleRegion, LayersBase);
      
      
       /*

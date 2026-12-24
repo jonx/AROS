@@ -92,18 +92,21 @@
    * search all layers that have the same priority.
    * If I find another layer with the same nesting
    * as the one to be moved I have a place to move.
-   * Stop at the frontmost layer
+   * Stop at the frontmost layer, and for a child at the end of its
+   * parent's family: a layer nested less belongs to another one, and a
+   * child in front of it would no longer be found with its parent.
    */
   _l = first->front;
   
   
-  if (_l -> priority == l->priority)
+  if (_l -> priority == l->priority && _l->nesting >= l->nesting)
   {
     while (1)
     {
       if (_l->nesting == l->nesting)
         found = TRUE;
-      if (NULL == _l->front || _l->front->priority != l->priority)
+      if (NULL == _l->front || _l->front->priority != l->priority ||
+          _l->front->nesting < l->nesting)
         break;
       _l = _l->front;
     }

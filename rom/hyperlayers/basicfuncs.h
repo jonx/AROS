@@ -202,6 +202,8 @@ BOOL _EnsureSurfaceSize(struct Layer *l, WORD w, WORD h, struct LayersBase *Laye
 /***************************************************************************/
 
 void _SetCompositedClipRects(struct Layer *l, struct LayersBase *LayersBase);
+void _RegionAtDepth(struct Layer *l, struct Region *r, struct LayersBase *LayersBase);
+void _SetVisibleRegion(struct Layer *l, struct Region *r, struct LayersBase *LayersBase);
 void _UpdateSurfaces(struct Layer_Info *li, struct LayersBase *LayersBase);
 void _UpdateSurfacesIfAny(struct Layer_Info *li, struct LayersBase *LayersBase);
 BOOL _IsLayerHitAt(struct Layer *l, LONG x, LONG y, struct LayersBase *LayersBase);

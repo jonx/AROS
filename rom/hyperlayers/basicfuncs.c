@@ -1690,6 +1690,39 @@ int _ShowPartsOfLayer(struct Layer * l,
 
 
 /*
+ * VisibleRegion of a visible layer is the screen without what the visible
+ * layers in front of it hide (its own shape is not considered). That of a
+ * hidden layer is empty: ClipRects and backfill take what they may draw on
+ * the screen from it. A hidden layer therefore has nothing to hand to its
+ * neighbours; what is left of the screen at the depth of a layer always
+ * comes from the next visible layer in front, which is this function.
+ */
+void _RegionAtDepth(struct Layer *l, struct Region *r, struct LayersBase *LayersBase)
+{
+  struct Layer * _l = l->front;
+
+  while (NULL != _l && !IS_VISIBLE(_l))
+    _l = _l->front;
+
+  if (NULL != _l)
+  {
+    SetRegion(_l->VisibleRegion, r);
+    ClearRegionRegion(OCCLUDESHAPE(_l), r);
+  }
+  else
+    SetRegion(l->LayerInfo->check_lp->shape, r);
+}
+
+/* What is left of the screen at the depth of l is r now, no ClipRect of it changes */
+void _SetVisibleRegion(struct Layer *l, struct Region *r, struct LayersBase *LayersBase)
+{
+  if (IS_VISIBLE(l) || IS_ROOTLAYER(l))
+    SetRegion(r, l->VisibleRegion);
+  else
+    ClearRegion(l->VisibleRegion);
+}
+
+/*
  * A layer l (or its new shape) starts hiding 'hide' from the layers behind
  * it: walk from l->back to the first visible parent, back up what they lose
  * (only where 'ovl' overlaps their shape) or just take it out of their
@@ -1744,7 +1777,7 @@ struct Layer *_ShowLayersBehind(struct Layer *l, struct Region *r, struct Region
       _ShowPartsOfLayer(_l, r, LayersBase);
     }
     else
-      SetRegion(r, _l->VisibleRegion);
+      _SetVisibleRegion(_l, r, LayersBase);
 
     if (IS_VISIBLE(_l) || IS_ROOTLAYER(_l))
       AndRegionRegion(_l->VisibleRegion, clear);
@@ -1985,7 +2018,7 @@ kprintf("%s: Adding %d/%d-%d/%d to damagelist!\n",
   }
 
   AndRegionRegion(l->VisibleRegion, r);
-  _AndShapeRegion(l, r, LayersBase);
+  AndRegionRegion(l->visibleshape, r); /* a child does not reach outside its parent */
   
   RR  = r->RegionRectangle;
   /* check if a region is empty */

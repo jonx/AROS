@@ -56,7 +56,7 @@
 {
   AROS_LIBFUNC_INIT
 
-  struct Layer * _l, * lparent;
+  struct Layer * lparent;
   struct Region r;
   InitRegion(&r);
 
@@ -81,28 +81,7 @@
      * it and used that one's VisbleRegion minus its visibleshape.
      */
     ClearRegion(l->VisibleRegion);
-    _l = l->front;
-    while (1)
-    {
-      if (NULL == _l)
-      {
-        /*
-         * It's like the top layer since all others are invisible
-         */
-        SetRegion(l->LayerInfo->check_lp->shape, &r);
-        break;
-      }
-
-      if (IS_VISIBLE(_l))
-      {
-        SetRegion(_l->VisibleRegion, &r);
-        ClearRegionRegion(OCCLUDESHAPE(_l), &r);
-        break;
-      }
-        
-      _l = _l->front;
-        
-    }
+    _RegionAtDepth(l, &r, LayersBase);
       
     /*
      * Let me show the layer in its full beauty...
@@ -143,6 +122,7 @@
 
     /* hide the layer itself completely; the layers behind get back what it hid from them */
     _BackupPartsOfLayer(l, l->visibleshape, 0, FALSE, LayersBase);
+    ClearRegion(l->VisibleRegion);
     SetRegion(OCCLUDESHAPE(l), &clearr);
 
     /*

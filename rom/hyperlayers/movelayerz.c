@@ -37,7 +37,7 @@ static void _ShowLayerRange(struct Layer *_l, struct Layer *last, struct Region 
       _ShowPartsOfLayer(_l, show, LayersBase);
     }
     else
-      SetRegion(show, _l->VisibleRegion);
+      _SetVisibleRegion(_l, show, LayersBase);
 
     if (_l == last)
       break;
@@ -58,6 +58,7 @@ int _MoveLayerBehind(struct Layer *l,
   InitRegion(&show);
 
   first = GetFirstFamilyMember(l);
+  _RegionAtDepth(first, &show, LayersBase);
 
   lbackold = l->back;
 
@@ -88,9 +89,10 @@ int _MoveLayerBehind(struct Layer *l,
     
     /*
      * Must add EVERY shape since it will be subtracted from
-     * the visible region
+     * the visible region (a visible child counts even when its
+     * parent is hidden)
      */
-    if (l->parent == _l->parent && IS_VISIBLE(_l))
+    if (IS_VISIBLE(_l))
       OrRegionRegion(OCCLUDESHAPE(_l), hide);
 
     if (_l == lfront)
@@ -98,8 +100,6 @@ int _MoveLayerBehind(struct Layer *l,
       
     _l = _l->back;
   }
-
-  SetRegion(first->VisibleRegion, &show);
 
   /*
    * First back up the family ... this is like moving them behind the
@@ -155,18 +155,15 @@ int _MoveLayerToFront(struct Layer * l,
 
   lfront = lbehind->front;
 
+  /* what the family gets at its new place */
+  _RegionAtDepth(lbehind, &r, LayersBase);
+
   /*
    * Unlink the family of layers from its old place.
    */
   first->front->back = l->back;
   l->back->front = first->front;
 
-  /*
-   * I need exactly that layers visible region later on.
-   */
-
-  SetRegion(lbehind->VisibleRegion,&r);
-    
   /*
    * if the layer l is visible then I will have to backup
    * its visible region in all layers behind it. Otherwise

@@ -69,6 +69,7 @@
   struct Region * newshape, * oldshape, r, cutnewshape, cutocclude;
   struct Region *clipregion, *olddamage = NULL;
   struct Rectangle rectw, recth;
+  BOOL covers = FALSE;
 
   InitRegion(&r);
   InitRegion(&cutnewshape);
@@ -196,28 +197,33 @@
 
   SetRegion(newshape, &cutnewshape);
   AndRegionRegion(l->parent->visibleshape, &cutnewshape);
-  /* what the layer will hide from those behind at its new place: nothing when blended */
-  if (!IS_TRANSLUCENT(l))
-    SetRegion(&cutnewshape, &cutocclude);
 
   first = GetFirstFamilyMember(l);
+  _RegionAtDepth(first, &r, LayersBase);
+
   /*
-   * Must make a copy of the VisibleRegion of the first visible layer here
-   * and NOT later!
+   * What the layer will hide from those behind at its new place: nothing
+   * when blended, and only what its visible children cover when hidden.
    */
-  _l = first;
-  while (1)
+  if (!IS_TRANSLUCENT(l))
   {
-    if (IS_VISIBLE(_l))
+    if (IS_VISIBLE(l))
     {
-      SetRegion(_l->VisibleRegion, &r);
-      break;
+      SetRegion(&cutnewshape, &cutocclude);
+      covers = TRUE;
     }
-    
-    if (l == _l)
-      break;
-      
-    _l = _l->back;
+    else
+    {
+      for (_l = first; _l != l; _l = _l->back)
+        if (IS_VISIBLE(_l) && !IS_TRANSLUCENT(_l))
+        {
+          _TranslateRect(&_l->shape->bounds, dx, dy);
+          OrRegionRegion(_l->shape, &cutocclude);
+          _TranslateRect(&_l->shape->bounds, -dx, -dy);
+          covers = TRUE;
+        }
+      AndRegionRegion(&cutnewshape, &cutocclude);
+    }
   }
 //kprintf("%s called for layer %p, first = %p!\n",__FUNCTION__,l,first);
   
@@ -229,7 +235,8 @@
    */
 
         
-  _HideLayersBehind(l, &cutocclude, &cutocclude.bounds, LayersBase);
+  if (covers)
+    _HideLayersBehind(l, &cutocclude, &cutocclude.bounds, LayersBase);
 
   SetRegion(&cutnewshape, l->visibleshape);
   ClearRegion(&cutnewshape);
@@ -325,6 +332,11 @@ kprintf("\t\t%s: SHOWING parts of THE LAYER TO BE MOVED (children)!\n",
       
       ClearRegionRegion(OCCLUDESHAPE(_l), &r);
     }
+    else if (l == _l && (dw || dh))
+    {
+      /* hidden: its ClipRects have to cover the new size (cutocclude is empty by now) */
+      _ShowPartsOfLayer(l, &cutocclude, LayersBase);
+    }
 
     if (l == _l)
       break;
@@ -334,18 +346,19 @@ kprintf("\t\t%s: SHOWING parts of THE LAYER TO BE MOVED (children)!\n",
 
   /*
    * Now make those parts of the layers after l up to and including
-   * its parent visible. A blended layer hid nothing, so nothing has
-   * to be shown or backfilled behind it.
+   * its parent visible. A blended or hidden layer hid nothing, so
+   * nothing has to be shown or backfilled behind it.
    */
-  if (IS_TRANSLUCENT(l))
+  if (!covers)
   {
     DisposeRegion(oldshape);
     oldshape = NULL;
   }
   else
   {
-    SetRegion(l->VisibleRegion, &r);
-    ClearRegionRegion(OCCLUDESHAPE(l), &r);
+    /* r is what the family left of the screen at the depth of l */
+    if (IS_VISIBLE(l))
+      ClearRegionRegion(OCCLUDESHAPE(l), &r);
     lparent = _ShowLayersBehind(l, &r, oldshape, &l->visibleshape->bounds, &oldshape->bounds, FALSE, LayersBase);
 
     
@@ -357,11 +370,11 @@ kprintf("\t\t%s: SHOWING parts of THE LAYER TO BE MOVED (children)!\n",
     if (!IS_EMPTYREGION(oldshape))
     {
       if (lparent && IS_ROOTLAYER(lparent))
-        _BackFillRegion(l->parent, oldshape, TRUE, LayersBase);
+        _BackFillRegion(lparent, oldshape, TRUE, LayersBase);
     }
 
     DisposeRegion(oldshape);
-  } /* if (!IS_TRANSLUCENT(l)) */
+  } /* if (covers) */
 
   /*
    * If the size of the layer became larger clear the

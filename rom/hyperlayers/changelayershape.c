@@ -86,7 +86,7 @@
        * cliprects.
        */
       lfirst = GetFirstFamilyMember(l);
-      SetRegion(lfirst->VisibleRegion, &r);
+      _RegionAtDepth(lfirst, &r, LayersBase);
 
       /* back the layer up completely; cutoldshape is what it hid from the layers behind */
       _BackupPartsOfLayer(l, l->visibleshape, 0, TRUE, LayersBase);
@@ -196,7 +196,7 @@
           _ShowPartsOfLayer(_l, &r, LayersBase);
         }
         else
-          SetRegion(&r, _l->VisibleRegion);
+          _SetVisibleRegion(_l, &r, LayersBase);
           
 
         if ((TRUE == behind_l) && (IS_VISIBLE(_l) || IS_ROOTLAYER(_l)))
@@ -231,7 +231,7 @@
       {
         if (lparent &&
             (IS_SIMPLEREFRESH(lparent) || IS_ROOTLAYER(lparent)))
-              _BackFillRegion(l->parent, &cutoldshape, TRUE, LayersBase);
+              _BackFillRegion(lparent, &cutoldshape, TRUE, LayersBase);
       }
 
       ClearRegion(&cutoldshape);

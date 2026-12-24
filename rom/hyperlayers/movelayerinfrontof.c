@@ -111,7 +111,8 @@
       UnlockLayers(layer_to_move->LayerInfo);
       return TRUE;
     }
-    ret = _MoveLayerBehind(layer_to_move, _l, LayersBase);
+    /* its new place is behind the layer in front of the other's family */
+    ret = _MoveLayerBehind(layer_to_move, _l->front, LayersBase);
   }
   else
   {

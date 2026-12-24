@@ -726,6 +726,13 @@ D(bug("]\n"));
         data->iwd_VolViewMode                           = _newIconWin__VOLVIEWMODE;
 
         data->iwd_Screen                                = _newIconWin__Screen;
+        if (!isRoot && _newIconWin__Title)
+        {
+            /* Zune keeps the pointer of a title, and this one is the opener's */
+            strlcpy(data->iwd_DirectoryPath, _newIconWin__Title, sizeof(data->iwd_DirectoryPath));
+            _newIconWin__Title = data->iwd_DirectoryPath;
+            SET(self, MUIA_Window_Title, (IPTR)_newIconWin__Title);
+        }
         data->iwd_Title                                 = _newIconWin__Title;
 
         data->iwd_RootViewObj                           = _newIconWin__RootViewObj;

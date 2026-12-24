@@ -72,6 +72,7 @@ static char *allocPath(char *str, APTR WorkbenchBase);
     struct List *awl = NULL;
 
     BOOL success = FALSE;
+    BOOL locked = TRUE;
 
     if (numfiles == 0) return FALSE;
 
@@ -133,6 +134,14 @@ static char *allocPath(char *str, APTR WorkbenchBase);
                         {
                             am->am_Message.mn_ReplyPort = reply;
                             PutMsg(port, (struct Message *) am);
+                            /*
+                                The owner of the window may be removing it, or
+                                adding another one, before it reads the message:
+                                it needs the lock for that, so waiting for its
+                                reply with the lock held would stop both.
+                            */
+                            UnlockWorkbench();
+                            locked = FALSE;
                             WaitPort(reply);
                             GetMsg(reply);
                             DeleteMsgPort(reply);
@@ -151,7 +160,7 @@ static char *allocPath(char *str, APTR WorkbenchBase);
             FreeVec(am);
         }
     }
-    UnlockWorkbench();
+    if (locked) UnlockWorkbench();
 
     return success;
 

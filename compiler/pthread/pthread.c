@@ -97,6 +97,11 @@ ThreadInfo *GetThreadInfo(pthread_t thread)
 {
     DB2(bug("%s(%u)\n", __FUNCTION__, thread));
 
+    // The main thread's record is there before __pthread_Init_Func() has run:
+    // the startup code registers the unwind tables under a lock of libunwind.
+    if (thread == 0)
+        return &mainthread;
+
     // TODO: more robust error handling?
     if (thread < __atomic_load_n(&threads_used, __ATOMIC_ACQUIRE))
         return threads[thread];

@@ -20,12 +20,17 @@
 #include "eglconfig.h"
 #include "egldisplay.h"
 #include "egldriver.h"
+#include "eglglobals.h"
 #include "egllog.h"
 
 #include <assert.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include <exec/lists.h>
+#include <exec/semaphores.h>
+#include <aros/symbolsets.h>
 #include <proto/exec.h>
 #include <GL/gla.h>
 
@@ -60,6 +65,15 @@ _EGLProc _mesa_glapi_get_proc_address(const char *name)
 
 
 /*
+ * A display belongs to one program. egl.library has a base per opener
+ * (peropenerbase): a program opens it once, and all its tasks (pthreads
+ * included) call it through that base, so the base is the program's
+ * identity (_eglGetDisplayOwner) and the same platform display gives the
+ * same EGLDisplay within a program only. The program's displays, and the
+ * pipe screens and GPU clients behind them, go when it closes the library,
+ * eglTerminate() or not; another program's eglTerminate() never reaches
+ * them.
+ *
  * A display owns an anchor GLA context (offscreen, never current) whose pipe
  * screen and visual everything on the display shares. Each surface owns a
  * GLA drawable made for that screen (glACreateDrawable): a window, or a
@@ -84,9 +98,23 @@ _EGLProc _mesa_glapi_get_proc_address(const char *name)
  * made current with, and stays with that window.
  */
 
+/* The driver data of a display: its anchor (NULL on a window-only or
+ * terminated display) and every context and surface the driver allocated
+ * for it and has not freed. A context or surface current in a task that
+ * ended keeps a reference nothing will release; the program's end frees it
+ * from these lists. */
+struct egl_arosmesa_display
+{
+    GLAContext anchor;
+    struct MinList contexts;
+    struct MinList surfaces;
+    struct SignalSemaphore lock;    /* the two lists */
+};
+
 struct egl_arosmesa_context
 {
     _EGLContext base;
+    struct MinNode node;        /* in contexts of the display */
     GLAContext amesactx;
     struct Window * win;        /* window-only display: the context's window */
 };
@@ -99,6 +127,7 @@ static inline struct egl_arosmesa_context * egl_arosmesa_context(_EGLContext * c
 struct egl_arosmesa_surface
 {
     _EGLSurface base;
+    struct MinNode node;        /* in surfaces of the display */
     struct Window * win;        /* non-NULL for window surfaces */
     GLADrawable drawable;
 };
@@ -108,10 +137,43 @@ static inline struct egl_arosmesa_surface * egl_arosmesa_surface(_EGLSurface * s
     return (struct egl_arosmesa_surface *)surf;
 }
 
+static inline struct egl_arosmesa_display * display_of(_EGLDisplay *disp)
+{
+    return (struct egl_arosmesa_display *)disp->DriverData;
+}
+
 /* NULL on a window-only display. */
 static inline GLAContext anchor_of(_EGLDisplay *disp)
 {
-    return (GLAContext)disp->DriverData;
+    struct egl_arosmesa_display * d = display_of(disp);
+
+    return d ? d->anchor : NULL;
+}
+
+/* The program calling: the egl.library base it calls through. */
+void *_eglGetDisplayOwner(void)
+{
+    extern struct Library *__aros_getbase_EGLBase(void);
+
+    return __aros_getbase_EGLBase();
+}
+
+static void track(_EGLDisplay *disp, struct MinList *list, struct MinNode *node)
+{
+    struct egl_arosmesa_display * d = display_of(disp);
+
+    ObtainSemaphore(&d->lock);
+    AddTail((struct List *)list, (struct Node *)node);
+    ReleaseSemaphore(&d->lock);
+}
+
+static void untrack(_EGLDisplay *disp, struct MinNode *node)
+{
+    struct egl_arosmesa_display * d = display_of(disp);
+
+    ObtainSemaphore(&d->lock);
+    Remove((struct Node *)node);
+    ReleaseSemaphore(&d->lock);
 }
 
 /* gl.library hands out the implementation's base, so the version is the
@@ -138,6 +200,7 @@ static void free_context(_EGLContext *ctx)
 {
     struct egl_arosmesa_context * eglctx = egl_arosmesa_context(ctx);
 
+    untrack(ctx->Resource.Display, &eglctx->node);
     if (eglctx->amesactx)
     {
         if (glAGetCurrentContext() == eglctx->amesactx)
@@ -151,6 +214,7 @@ static void free_surface(_EGLSurface *surf)
 {
     struct egl_arosmesa_surface * s = egl_arosmesa_surface(surf);
 
+    untrack(surf->Resource.Display, &s->node);
     if (s->drawable)
         glADestroyDrawable(s->drawable);
     free(s);
@@ -158,14 +222,20 @@ static void free_surface(_EGLSurface *surf)
 
 /* --- Driver callbacks (Mesa 26 API: no _EGLDriver* parameter) --- */
 
+/* Contexts and surfaces still current in a task keep their memory until
+ * that task releases them; the display data stays for them. */
 static EGLBoolean
 egl_arosmesa_terminate(_EGLDisplay *disp)
 {
+    struct egl_arosmesa_display * d = display_of(disp);
+
     _eglReleaseDisplayResources(disp);
     _eglCleanupDisplay(disp);
-    if (anchor_of(disp))
-        glADestroyContext(anchor_of(disp));
-    disp->DriverData = NULL;
+    if (d && d->anchor)
+    {
+        glADestroyContext(d->anchor);
+        d->anchor = NULL;
+    }
 
     return EGL_TRUE;
 }
@@ -347,6 +417,7 @@ egl_arosmesa_createwindowsurface(_EGLDisplay *disp, _EGLConfig *conf,
             return NULL;
         }
     }
+    track(disp, &display_of(disp)->surfaces, &surf->node);
 
     return &surf->base;
 }
@@ -387,6 +458,7 @@ egl_arosmesa_createpbuffersurface(_EGLDisplay *disp, _EGLConfig *conf,
         return NULL;
     }
 
+    track(disp, &display_of(disp)->surfaces, &surf->node);
     D(bug("[EGL] pbuffer surface %dx%d created\n",
           surf->base.Width, surf->base.Height));
 
@@ -416,6 +488,8 @@ egl_arosmesa_createcontext(_EGLDisplay *disp, _EGLConfig *conf,
         free(ctx);
         return NULL;
     }
+
+    track(disp, &display_of(disp)->contexts, &ctx->node);
 
     /* Window-only: the native context needs the window of a surface. */
     if (!anchor_of(disp))
@@ -456,6 +530,7 @@ egl_arosmesa_createcontext(_EGLDisplay *disp, _EGLConfig *conf,
     D(bug("[EGL] glACreateContext = %p (share %p)\n", ctx->amesactx, share_list));
     if (!ctx->amesactx)
     {
+        untrack(disp, &ctx->node);
         free(ctx);
         _eglError(EGL_BAD_MATCH, "eglCreateContext");
         return NULL;
@@ -515,6 +590,20 @@ egl_arosmesa_initialize(_EGLDisplay *dpy)
         return EGL_FALSE;
     }
 
+    /* Made once per display; a terminated display keeps it (see
+     * egl_arosmesa_terminate) and gets a new anchor here. */
+    if (!display_of(dpy))
+    {
+        struct egl_arosmesa_display * d = calloc(1, sizeof(*d));
+
+        if (!d)
+            return EGL_FALSE;
+        NEWLIST((struct List *)&d->contexts);
+        NEWLIST((struct List *)&d->surfaces);
+        InitSemaphore(&d->lock);
+        dpy->DriverData = d;
+    }
+
     if (!anchor_of(dpy) && has_drawable_vectors())
     {
         /* The display's screen: an offscreen 1x1 context never made current.
@@ -536,7 +625,7 @@ egl_arosmesa_initialize(_EGLDisplay *dpy)
         if (drawable)
         {
             glADestroyDrawable(drawable);
-            dpy->DriverData = anchor;
+            display_of(dpy)->anchor = anchor;
         }
         else if (anchor)
             glADestroyContext(anchor);
@@ -581,6 +670,84 @@ const _EGLDriver _eglDriver = {
     .DestroySurface       = egl_arosmesa_destroysurface,
     .SwapBuffers          = egl_arosmesa_swapbuffers,
 };
+
+/* A display of a program that is closing egl.library, taken off the display
+ * list: what eglReleaseThread() and eglTerminate() would release, then what
+ * tasks of the program that have ended left current, then the display. */
+static void release_display(_EGLDisplay *disp)
+{
+    _EGLContext *current = _eglGetCurrentContext();
+    struct egl_arosmesa_display * d;
+    struct MinNode *node;
+
+    /* The closing task's binding. */
+    if (current && current->Resource.Display == disp)
+        egl_arosmesa_makecurrent(disp, NULL, NULL, NULL);
+
+    u_rwlock_wrlock(&disp->TerminateLock);
+    simple_mtx_lock(&disp->Mutex);
+    if (disp->Initialized)
+    {
+        disp->Driver->Terminate(disp);
+        disp->Initialized = EGL_FALSE;
+    }
+    if ((d = display_of(disp)) != NULL)
+    {
+        /* Nothing can reach these any more: the tasks they were current in
+         * have ended, and the display is off the list. A context goes
+         * before the surfaces it may still be bound to. */
+        while ((node = (struct MinNode *)GetHead((struct List *)&d->contexts)) != NULL)
+            free_context(&((struct egl_arosmesa_context *)
+                ((UBYTE *)node - offsetof(struct egl_arosmesa_context, node)))->base);
+        while ((node = (struct MinNode *)GetHead((struct List *)&d->surfaces)) != NULL)
+            free_surface(&((struct egl_arosmesa_surface *)
+                ((UBYTE *)node - offsetof(struct egl_arosmesa_surface, node)))->base);
+        free(d);
+        disp->DriverData = NULL;
+    }
+    simple_mtx_unlock(&disp->Mutex);
+    u_rwlock_wrunlock(&disp->TerminateLock);
+
+    simple_mtx_destroy(&disp->Mutex);
+    u_rwlock_destroy(&disp->TerminateLock);
+    free(disp->Options.Attribs);
+    free(disp);
+}
+
+/* The program behind BASE closes egl.library, normally at its exit: its
+ * displays go, whether it called eglTerminate() or not. Runs in the task
+ * that closes the library. */
+static void ReleaseProgram(struct Library *base)
+{
+    _EGLDisplay **link, *disp, *mine = NULL;
+
+    simple_mtx_lock(_eglGlobal.Mutex);
+    link = &_eglGlobal.DisplayList;
+    while ((disp = *link) != NULL)
+    {
+        if (disp->Owner == base)
+        {
+            *link = disp->Next;
+            disp->Next = mine;
+            mine = disp;
+        }
+        else
+            link = &disp->Next;
+    }
+    simple_mtx_unlock(_eglGlobal.Mutex);
+
+    while ((disp = mine) != NULL)
+    {
+        mine = disp->Next;
+        release_display(disp);
+    }
+
+    /* The closing task can run another program next (a Shell's process
+     * does): it starts with no error, API or binding left from this one. */
+    if (!_eglGetCurrentContext())
+        _eglDestroyCurrentThread();
+}
+ADD2CLOSELIB(ReleaseProgram, 5);
 
 static int CloseMesa(struct Library *libbase)
 {

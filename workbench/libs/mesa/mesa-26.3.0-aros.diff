@@ -178,6 +178,37 @@ diff -ruN mesa-26.3.0/src/egl/main/egldisplay.c mesa-26.3.0.aros/src/egl/main/eg
  };
  
  /**
+@@ -255,6 +256,10 @@
+ {
+    _EGLDisplay *disp;
+    size_t num_attribs;
++#ifdef __AROS__
++   /* The same parameters give the same display within one program only. */
++   void *owner = _eglGetDisplayOwner();
++#endif
+ 
+    if (plat == _EGL_INVALID_PLATFORM)
+       return NULL;
+@@ -264,6 +269,9 @@
+    /* search the display list first */
+    for (disp = _eglGlobal.DisplayList; disp; disp = disp->Next) {
+       if (disp->Platform == plat && disp->PlatformDisplay == plat_dpy &&
++#ifdef __AROS__
++          disp->Owner == owner &&
++#endif
+           _eglSameAttribs(disp->Options.Attribs, attrib_list))
+          goto out;
+    }
+@@ -278,6 +286,9 @@
+    u_rwlock_init(&disp->TerminateLock);
+    disp->Platform = plat;
+    disp->PlatformDisplay = plat_dpy;
++#ifdef __AROS__
++   disp->Owner = owner;
++#endif
+    num_attribs = _eglNumAttribs(attrib_list);
+    if (num_attribs) {
+       disp->Options.Attribs = calloc(num_attribs, sizeof(EGLAttrib));
 diff -ruN mesa-26.3.0/src/egl/main/egldisplay.h mesa-26.3.0.aros/src/egl/main/egldisplay.h
 --- mesa-26.3.0/src/egl/main/egldisplay.h	2026-11-09 21:57:02.000000000 +0000
 +++ mesa-26.3.0.aros/src/egl/main/egldisplay.h	2026-12-07 12:28:42.027331587 +0000
@@ -189,6 +220,35 @@ diff -ruN mesa-26.3.0/src/egl/main/egldisplay.h mesa-26.3.0.aros/src/egl/main/eg
  
     _EGL_NUM_PLATFORMS,
     _EGL_INVALID_PLATFORM = -1
+@@ -191,6 +192,15 @@
+ 
+    _EGLPlatformType Platform; /**< The type of the platform display */
+    void *PlatformDisplay;     /**< A pointer to the platform display */
++#ifdef __AROS__
++   /**
++    * The program the display belongs to (_eglGetDisplayOwner()). AROS
++    * libraries share their data between programs; without it, every
++    * program asking for the same platform display would get one display,
++    * its driver state and its eglTerminate().
++    */
++   void *Owner;
++#endif
+ 
+    _EGLDevice *Device;       /**< Device backing the display */
+    const _EGLDriver *Driver; /**< Matched driver of the display */
+@@ -243,6 +253,12 @@
+ extern _EGLDisplay *
+ _eglFindDisplay(_EGLPlatformType plat, void *plat_dpy, const EGLAttrib *attr);
+ 
++#ifdef __AROS__
++/* The calling program, as the AROS platform code identifies it. */
++extern void *
++_eglGetDisplayOwner(void);
++#endif
++
+ extern void
+ _eglReleaseDisplayResources(_EGLDisplay *disp);
+ 
 diff -ruN mesa-26.3.0/src/gallium/auxiliary/cso_cache/cso_cache.h mesa-26.3.0.aros/src/gallium/auxiliary/cso_cache/cso_cache.h
 --- mesa-26.3.0/src/gallium/auxiliary/cso_cache/cso_cache.h	2026-11-09 21:57:02.000000000 +0000
 +++ mesa-26.3.0.aros/src/gallium/auxiliary/cso_cache/cso_cache.h	2026-12-07 12:28:42.027384887 +0000

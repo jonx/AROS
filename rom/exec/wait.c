@@ -125,13 +125,16 @@
         /* Restore TDNestCnt. */
         TDNESTCOUNT_SET(thisTask->tc_TDNestCnt);
     }
-    /* Get active signals. */
-    rcvd = (thisTask->tc_SigRecvd & signalSet);
-
-    /* And clear them. */
+    /* Get active signals and clear them. */
 #if defined(__AROSEXEC_SMP__)
-    __AROS_ATOMIC_AND_L(thisTask->tc_SigRecvd, ~signalSet);
+    /*
+     * In one atomic step: a Signal() on another CPU can set a bit of
+     * signalSet between a read and a separate clear, and the clear would
+     * take it without reporting it. The task would never see that signal.
+     */
+    rcvd = __atomic_fetch_and(&thisTask->tc_SigRecvd, ~signalSet, __ATOMIC_SEQ_CST) & signalSet;
 #else
+    rcvd = (thisTask->tc_SigRecvd & signalSet);
     thisTask->tc_SigRecvd &= ~signalSet;
 #endif
     Enable();

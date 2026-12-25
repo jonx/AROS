@@ -128,7 +128,8 @@ struct MsgPort *RunHandler(struct DeviceNode *deviceNode, const char *path, stru
             deviceNode->dn_StackSize,
             deviceNode->dn_Priority));
 
-        /* start it up */
+        /* start it up. The handler outlives the program that first used it: it must
+           not keep the drawers of that program locked. */
         process = CreateNewProcTags(
                 NP_Entry,   (IPTR)entry,
                 NP_Seglist, (IPTR)deviceNode->dn_SegList,
@@ -136,6 +137,8 @@ struct MsgPort *RunHandler(struct DeviceNode *deviceNode, const char *path, stru
                 NP_Name,  AROS_BSTR_ADDR(deviceNode->dn_Name), /* GB: always NUL terminated */
                 NP_StackSize, deviceNode->dn_StackSize,
                 NP_Priority,  deviceNode->dn_Priority,
+                NP_CurrentDir, BNULL,
+                NP_HomeDir,   BNULL,
                 TAG_DONE);
   
         D(bug("[RunHandler] started, process structure is 0x%08x\n", process));

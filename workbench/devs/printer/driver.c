@@ -1274,7 +1274,11 @@ struct PrinterUnit *Printer_Unit(struct PrinterBase *PrinterBase, LONG unitnum)
                                              NP_Name, prefs.pp_DeviceUnit.pd_UnitName,
                                              NP_Priority, 0,
                                              NP_Arguments, NULL,
-                                             NP_UserData, pd);
+                                             NP_UserData, pd,
+                                             /* It outlives the program that opened the device. */
+                                             NP_CurrentDir, BNULL,
+                                             NP_HomeDir, BNULL,
+                                             TAG_END);
 
                     D(bug("%s: Driver process %p\n", __func__, proc));
                     if (proc != NULL) {

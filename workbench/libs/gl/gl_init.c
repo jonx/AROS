@@ -168,6 +168,9 @@ void SetupGLVarNotification(struct Library *base)
             {
                 { NP_Entry,         (IPTR)gl_EnvNotifyProc  },
                 { NP_UserData,      (IPTR)base              },
+                /* The watcher outlives the program that opened the library. */
+                { NP_CurrentDir,    (IPTR)BNULL             },
+                { NP_HomeDir,       (IPTR)BNULL             },
                 { TAG_END,          0                       }
             };
             struct Process *enProc;

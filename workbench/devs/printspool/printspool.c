@@ -871,6 +871,9 @@ static BOOL start_spooler(struct PrintSpoolBase *PrintSpoolBase)
         NP_Output, BNULL,
         NP_CloseInput, FALSE,
         NP_CloseOutput, FALSE,
+        /* It outlives the program that opened the device. */
+        NP_CurrentDir, BNULL,
+        NP_HomeDir, BNULL,
         TAG_END);
     if (proc == NULL)
         return FALSE;

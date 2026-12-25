@@ -46,6 +46,9 @@ BOOL AllocTimer(struct internal_RealTimeBase *RealTimeBase)
                                   { NP_Name    , (IPTR)"RealTime Pulse" },
                                   { NP_Priority, (IPTR)127              },
                                   { NP_UserData, (IPTR)RealTimeBase     },
+                                  /* It outlives the program that opened the library. */
+                                  { NP_CurrentDir, (IPTR)BNULL          },
+                                  { NP_HomeDir , (IPTR)BNULL            },
                                   { TAG_DONE   , (IPTR)NULL             } };
         
         RealTimeBase->rtb_PulseTask = (struct Task *)CreateNewProc(tags);

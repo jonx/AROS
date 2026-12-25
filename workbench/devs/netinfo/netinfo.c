@@ -206,6 +206,9 @@ static int NetInfo__DevOpen(LIBBASETYPEPTR LIBBASE,
                                      NP_Priority, NID_PRIORITY,
                                      NP_Name, MOD_NAME_STRING,
                                      NP_ExitData, msg,
+                                     /* It outlives the program that opened the device. */
+                                     NP_CurrentDir, BNULL,
+                                     NP_HomeDir, BNULL,
                                      TAG_END);
             do {
                 Wait(1L << mp->mp_SigBit);

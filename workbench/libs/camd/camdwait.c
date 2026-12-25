@@ -157,6 +157,9 @@ BOOL InitCamdTimer(void){
 		NP_Entry, (IPTR) CamdTimerProc,
 		NP_Name,  (IPTR) "Camd Wait Proc",
 		NP_Priority,5,
+		/* It outlives the program that opened the library. */
+		NP_CurrentDir,BNULL,
+		NP_HomeDir,BNULL,
 		TAG_END
 	);
 	if(process==NULL) return FALSE;

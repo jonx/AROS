@@ -93,6 +93,9 @@ BOOL CreateReceiverProc(
 		NP_Entry, (IPTR) ReceiverFunc,
 		NP_Name, (IPTR) name,
 		NP_Priority,36,
+		/* It outlives the program that opened the library. */
+		NP_CurrentDir,BNULL,
+		NP_HomeDir,BNULL,
 		TAG_END
 	);
 	if(process==NULL){

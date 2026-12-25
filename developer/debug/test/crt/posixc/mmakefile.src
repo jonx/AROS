@@ -28,6 +28,7 @@ POSIXCTESTFILES := \
         open \
         opendir \
         pipe \
+        raise_siginfo \
         random_state_release \
         statfs \
         stat_notdir \

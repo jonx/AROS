@@ -34,6 +34,7 @@ struct mouse_staticdata
     OOP_Class             *dataClass;
     OOP_Class             *hwClass;
     OOP_Object            *hwObject;
+    struct SignalSemaphore hwObjectLock;    /* one task creates hwObject */
 
     struct Library *cs_SysBase;
     struct Library *cs_OOPBase;

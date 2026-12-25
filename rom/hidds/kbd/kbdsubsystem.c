@@ -8,6 +8,7 @@
 #include <hidd/hidd.h>
 #include <oop/oop.h>
 #include <utility/tagitem.h>
+#include <proto/exec.h>
 
 #include "kbd.h"
 
@@ -65,6 +66,8 @@ OOP_Object *KBDHW__Root__New(OOP_Class *cl, OOP_Object *o, struct pRoot_New *msg
 
     D(bug("[KbdHW] %s()\n", __func__));
 
+    /* A driver and keyboard.device may ask for it at the same time. */
+    ObtainSemaphore(&csd->hwObjLock);
     if (!csd->hwObj)
     {
         struct TagItem new_tags[] =
@@ -81,5 +84,7 @@ OOP_Object *KBDHW__Root__New(OOP_Class *cl, OOP_Object *o, struct pRoot_New *msg
 
         csd->hwObj = (OOP_Object *)OOP_DoSuperMethod(cl, o, &new_msg.mID);
     }
+    ReleaseSemaphore(&csd->hwObjLock);
+
     return csd->hwObj;
 }

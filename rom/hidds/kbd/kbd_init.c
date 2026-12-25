@@ -27,6 +27,8 @@ static int KbdHidd_InitClass(struct kbdbase *LIBBASE)
     struct Library *OOPBase = LIBBASE->csd.cs_OOPBase;
 
     D(bug("[KBD] base class initialization\n"));
+
+    InitSemaphore(&LIBBASE->csd.hwObjLock);
     
     LIBBASE->csd.cs_UtilityBase = TaggedOpenLibrary(TAGGEDOPEN_UTILITY);
     if (!LIBBASE->csd.cs_UtilityBase)

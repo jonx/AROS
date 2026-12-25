@@ -1,4 +1,5 @@
 #include <exec/lists.h>
+#include <exec/semaphores.h>
 #include <dos/bptr.h>
 
 #include <hidd/input.h>
@@ -21,6 +22,7 @@ struct kbd_staticdata
     OOP_Class           *kbdClass;
     OOP_Class           *hwClass;
     OOP_Object          *hwObj;
+    struct SignalSemaphore hwObjLock;       /* one task creates hwObj */
 
     struct Library     *cs_OOPBase;
     struct Library     *cs_UtilityBase;

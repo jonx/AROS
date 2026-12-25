@@ -34,6 +34,8 @@ static int MouseHidd_InitClass(struct mousebase *LIBBASE)
     };
     D(bug("[Mouse] base class initialization\n"));
 
+    InitSemaphore(&LIBBASE->csd.hwObjectLock);
+
     LIBBASE->csd.cs_UtilityBase = TaggedOpenLibrary(TAGGEDOPEN_UTILITY);
     if (!LIBBASE->csd.cs_UtilityBase)
         return FALSE;

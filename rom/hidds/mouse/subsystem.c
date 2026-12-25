@@ -12,6 +12,7 @@
 #include <oop/oop.h>
 #include <utility/hooks.h>
 #include <utility/tagitem.h>
+#include <proto/exec.h>
 
 #include "mouse.h"
 
@@ -67,6 +68,8 @@ OOP_Object *MouseHW__Root__New(OOP_Class *cl, OOP_Object *o, struct pRoot_New *m
 {
     struct mouse_staticdata *csd = CSD(cl);
 
+    /* A driver and gameport.device may ask for it at the same time. */
+    ObtainSemaphore(&csd->hwObjectLock);
     if (!csd->hwObject) {
         struct TagItem new_tags[] =
         {
@@ -81,6 +84,8 @@ OOP_Object *MouseHW__Root__New(OOP_Class *cl, OOP_Object *o, struct pRoot_New *m
 
         csd->hwObject = (OOP_Object *)OOP_DoSuperMethod(cl, o, &new_msg.mID);
     }
+    ReleaseSemaphore(&csd->hwObjectLock);
+
     return csd->hwObject;
 }
 

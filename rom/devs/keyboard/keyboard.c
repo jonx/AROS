@@ -125,6 +125,7 @@ static int GM_UNIQUENAME(Init)(LIBBASETYPEPTR KBBase)
 
 /****************************************************************************************/
 
+/* input.device stops the boot when this fails, so each refusal says why. */
 static int GM_UNIQUENAME(Open)
 (
     LIBBASETYPEPTR KBBase,
@@ -134,11 +135,12 @@ static int GM_UNIQUENAME(Open)
 )
 {
     struct Library *OOPBase = GM_OOPBASE_FIELD(KBBase);
+    BOOL haveHidd = FALSE;
 
 #ifndef __mc68000 //According to Thore and BigGun, this doesn't allow for games coded against older Kickstarts.  Removing this check for now
     if (ioreq->io_Message.mn_Length < sizeof(struct IOStdReq))
     {
-        D(bug("[keyboard.device] %s: IORequest structure passed to OpenDevice is too small!\n", __func__));
+        bug("[keyboard.device] %s: IORequest structure passed to OpenDevice is too small!\n", __func__);
         ioreq->io_Error = IOERR_OPENFAIL;
         return FALSE;
     }
@@ -152,14 +154,14 @@ static int GM_UNIQUENAME(Open)
     /* No memory for key buffer? */
     if(KBBase->kb_keyEventBuffer == NULL)
     {
-        D(bug("[keyboard.device] %s: failed to allocate keyboard event buffer storage\n", __func__));
+        bug("[keyboard.device] %s: failed to allocate keyboard event buffer storage\n", __func__);
         ioreq->io_Error = IOERR_OPENFAIL;
         return FALSE;
     }
 
     if((ioreq->io_Unit = AllocMem(sizeof(KBUnit), MEMF_CLEAR)) == NULL)
     {
-        D(bug("[keyboard.device] %s: failed to allocate unit data\n", __func__));
+        bug("[keyboard.device] %s: failed to allocate unit data\n", __func__);
         ioreq->io_Error = IOERR_OPENFAIL;
         return FALSE;
     }
@@ -171,7 +173,7 @@ static int GM_UNIQUENAME(Open)
         KBBase->kb_Matrix = (UBYTE *)&KBBase->kb_MatrixBuffer;
         if (NULL == KBBase->kb_Matrix)
         {
-            D(bug("[keyboard.device] %s: failed to allocated keyboard matrix buffer\n", __func__));
+            bug("[keyboard.device] %s: failed to allocated keyboard matrix buffer\n", __func__);
             ioreq->io_Error = IOERR_OPENFAIL;
             return FALSE;
         }
@@ -183,7 +185,7 @@ static int GM_UNIQUENAME(Open)
         if (!HiddInputAB)
         {
             ioreq->io_Error = IOERR_OPENFAIL;
-            D(bug("[keyboard.device] %s: failed to obtain attrbase for '%s'\n", __func__, IID_Hidd_Input));
+            bug("[keyboard.device] %s: failed to obtain attrbase for '%s'\n", __func__, IID_Hidd_Input);
             return FALSE;
         }
     }
@@ -198,6 +200,8 @@ static int GM_UNIQUENAME(Open)
     {
         KBBase->kb_KbdHiddBase = OpenLibrary("keyboard.hidd", 0);
         D(bug("[keyboard.device] %s: keyboard.hidd base 0x%p\n", __func__, KBBase->kb_KbdHiddBase));
+
+        haveHidd = KBBase->kb_KbdHiddBase != NULL;
 
         /* Install our own keyboard handler if opened for the first time */
         if(KBBase->kb_KbdHiddBase) {
@@ -220,6 +224,8 @@ static int GM_UNIQUENAME(Open)
 
     if(!KBBase->kb_KbdHiddBase)
     {
+        bug("[keyboard.device] %s: %s\n", __func__, haveHidd ?
+            "no " CLID_Hidd_Kbd " object" : "keyboard.hidd does not open");
         ioreq->io_Error = IOERR_OPENFAIL;
         return FALSE;
         /* TODO: Clean up. */

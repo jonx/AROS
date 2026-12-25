@@ -573,6 +573,12 @@ static LONG executeLine(ShellState *ss, STRPTR commandArgs)
         cli->cli_ReturnCode = RunCommand(seglist, defaultStack, cmd, len);
         error = (cli->cli_ReturnCode == RETURN_OK) ? 0 : IoErr();
 
+        /* A command that failed leaves its own error as Result2, and none
+         * if it set none. The value is otherwise only replaced by an error:
+         * Why then gave the reason of an earlier command for this one. */
+        if (cli->cli_ReturnCode != RETURN_OK)
+            cli->cli_Result2 = error;
+
         /* Update the state of the cli_Interactive field */
         setInteractive(cli, ss);
 

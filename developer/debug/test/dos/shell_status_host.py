@@ -49,7 +49,7 @@ typedef char TEXT, *STRPTR;
 #define SIGBREAKF_CTRL_D (1u << 13)
 #define D(x)
 typedef struct {char command[258];} ShellState;
-struct CommandLineInterface {LONG cli_ReturnCode; ULONG cli_DefaultStack; BPTR cli_Module;};
+struct CommandLineInterface {LONG cli_ReturnCode; LONG cli_Result2; ULONG cli_DefaultStack; BPTR cli_Module;};
 struct Segment {BPTR seg_Seg;};
 struct Process {struct {struct {STRPTR ln_Name;} tc_Node; ULONG tc_SigAlloc;} pr_Task;};
 struct FileInfoBlock {LONG fib_DirEntryType;};
@@ -110,7 +110,15 @@ int main(void) {
  assert(error==212 && cli.cli_ReturnCode==10 && runs==1 && unloads==1);
  reset(RETURN_FAIL);directory=1;error=executeLine(&s,"");
  assert(error==0 && cli.cli_ReturnCode==RETURN_OK && runs==0 && changed_dir==1);
- puts("PASS loader refusal, allocation failure, success, warning, command error, directory shortcut");
+ /* A command that fails and sets no error leaves none: the Result2 of an
+    earlier command is not kept for it. One that succeeds leaves it alone. */
+ reset(RETURN_OK);cli.cli_Result2=103;loaded=1;command_rc=20;error=executeLine(&s,"");
+ assert(error==0 && cli.cli_ReturnCode==20 && cli.cli_Result2==0 && "failed-command-clears-result2");
+ reset(RETURN_OK);cli.cli_Result2=103;loaded=1;command_rc=20;command_error=212;error=executeLine(&s,"");
+ assert(error==212 && cli.cli_Result2==212);
+ reset(RETURN_OK);cli.cli_Result2=103;loaded=1;error=executeLine(&s,"");
+ assert(error==0 && cli.cli_Result2==103);
+ puts("PASS loader refusal, allocation failure, success, warning, command error, directory shortcut, Result2 of a failed command");
  return 0;
 }
 '''
@@ -121,7 +129,10 @@ def body(text):
 
 with tempfile.TemporaryDirectory(prefix='shell-status-') as temporary:
     directory = Path(temporary)
-    versions = [('current', (ROOT / SOURCE).read_text())]
+    current = (ROOT / SOURCE).read_text()
+    keep = '        if (cli->cli_ReturnCode != RETURN_OK)\n            cli->cli_Result2 = error;\n'
+    assert current.count(keep) == 1
+    versions = [('current', current), ('stale-result2', current.replace(keep, ''))]
     if args.reject:
         old = subprocess.check_output(['git', '-C', str(ROOT), 'show', f'{args.reject}:{SOURCE}'], text=True)
         versions.append(('negative', old))
@@ -136,6 +147,9 @@ with tempfile.TemporaryDirectory(prefix='shell-status-') as temporary:
             print(result.stdout, end='')
             if result.returncode:
                 raise SystemExit(result.stderr)
+        elif name == 'stale-result2':
+            assert result.returncode != 0 and 'failed-command-clears-result2' in result.stderr, result.stderr
+            print('PASS negative control: a failed command that keeps an earlier Result2 is rejected')
         else:
             assert result.returncode != 0, 'negative control unexpectedly passed'
             assert 'cli.cli_ReturnCode==RETURN_FAIL' in result.stderr, result.stderr

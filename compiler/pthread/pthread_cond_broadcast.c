@@ -20,6 +20,7 @@
   3. This notice may not be removed or altered from any source distribution.
 */
 
+/* Altered (2026 John KNIPPER): a signalled waiter's node is not read after it is released. */
 #include "pthread_intern.h"
 #include "debug.h"
 
@@ -39,12 +40,18 @@ int _pthread_cond_broadcast(pthread_cond_t *cond, BOOL onlyfirst)
     // signal the waiting threads, taking each off the list: a waiter only
     // leaves it once it has the mutex back, so one left in place would take
     // every following signal too while the other waiters slept on
+    // A waiter that sees signalled set may return and reuse its stack at
+    // once, on another CPU: read the node before the store and never after.
+    // The waiter does not free its signal bit until the bit has arrived.
     ObtainSemaphore(&cond->semaphore);
     ForeachNodeSafe(&cond->waiters, waiter, next)
     {
+        struct Task *task = waiter->task;
+        ULONG mask = 1UL << waiter->sigbit;
+
         Remove((struct Node *)waiter);
-        waiter->signalled = TRUE;
-        Signal(waiter->task, 1 << waiter->sigbit);
+        __atomic_store_n(&waiter->signalled, TRUE, __ATOMIC_RELEASE);
+        Signal(task, mask);
         if (onlyfirst) break;
     }
     ReleaseSemaphore(&cond->semaphore);
@@ -82,8 +89,7 @@ int _pthread_cond_broadcast(pthread_cond_t *cond, BOOL onlyfirst)
 
     BUGS
         Signals are task bits, not queued notifications. Repeated broadcasts
-        may coalesce. A waiter remains listed until it has reacquired its
-        mutex, and no ordering or fairness guarantee is provided.
+        may coalesce. No ordering or fairness guarantee is provided.
 
     SEE ALSO
         pthread_cond_wait(),

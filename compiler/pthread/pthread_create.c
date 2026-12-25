@@ -220,11 +220,13 @@ static void StarterFunc(void)
         inf->finished = TRUE;
     else
         memset(inf, 0, sizeof(ThreadInfo));
-    ReleaseSemaphore(&thread_sem);
     // the joiner may unload our code: let it run once we are gone
     Forbid();
+    // Signalled before the semaphore goes: a joiner that is awake for another
+    // reason sees finished as soon as it has it, returns, and may end too
     if (waiter)
         Signal(waiter, SIGF_PARENT);
+    ReleaseSemaphore(&thread_sem);
 }
 
 /****************************************************************************

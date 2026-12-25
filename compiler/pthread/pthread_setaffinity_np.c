@@ -51,32 +51,42 @@
 *****************************************************************************/
 {
     ThreadInfo *inf;
-    struct Task *task;
     APTR mask;
     int err;
 
     D(bug("%s(%u, %u, %p)\n", __FUNCTION__, thread, (unsigned)cpusetsize, cpuset));
 
     inf = GetThreadInfo(thread);
-    if (inf == NULL || (task = inf->task) == NULL || inf->finished)
+    if (inf == NULL)
         return ESRCH;
 
     if ((err = _pthread_cpuset_to_mask(cpusetsize, cpuset, &mask)) != 0)
         return err;
 
+    /* An unfinished thread has its task until the semaphore is released */
+    ObtainSemaphore(&thread_sem);
+    if (inf->task == NULL || inf->finished)
+        err = ESRCH;
+#if defined(__AROSEXEC_SMP__)
+    else if (mask)
+    {
+        struct Library *TaskResBase = OpenResource("task.resource");
+
+        if (!TaskResBase || !SetTaskAffinity(inf->task, mask))
+            err = EINVAL;
+    }
+#endif
+    ReleaseSemaphore(&thread_sem);
+
 #if defined(__AROSEXEC_SMP__)
     if (mask)
     {
         APTR KernelBase = OpenResource("kernel.resource");
-        struct Library *TaskResBase = OpenResource("task.resource");
-        BOOL ok = TaskResBase && SetTaskAffinity(task, mask);
 
-        /* SetTaskAffinity() copies the mask */
+        /* SetTaskAffinity() copied it */
         KrnFreeCPUMask(mask);
-        if (!ok)
-            return EINVAL;
     }
 #endif
 
-    return 0;
+    return err;
 }

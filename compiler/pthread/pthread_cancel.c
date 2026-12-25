@@ -20,6 +20,7 @@
   3. This notice may not be removed or altered from any source distribution.
 */
 
+/* Altered (2026 John KNIPPER): a thread that has finished is not signalled. */
 #include "pthread_intern.h"
 #include "debug.h"
 
@@ -41,7 +42,8 @@
             Coordinate its lifetime with joining, detaching and other requests.
 
     RESULT
-        0 if the request was recorded. ESRCH if no allocated record is found,
+        0 if the request was recorded, also for a worker that has finished and
+        is not joined yet; it has no effect there. ESRCH if no allocated record is found,
         the record has no parent, or cancellation is already pending.
         An enabled asynchronous request for the calling worker exits through
         pthread_testcancel() and does not return. Errors are returned directly.
@@ -59,11 +61,8 @@
         another worker. Deferred cancellation requires a reached cancellation
         check; pthread_join() does not repeat that check while blocked.
 
-        Record access is not serialized here, and finished joinable workers
-        are not rejected by a finished-state check. Passing such an identifier
-        can signal a stale task pointer. Repeated requests return ESRCH even
-        while the target still exists. Do not target the initial program task:
-        it has no worker exit jump point.
+        Repeated requests return ESRCH even while the target still exists. Do
+        not target the initial program task: it has no worker exit jump point.
 
     SEE ALSO
         pthread_setcancelstate(),
@@ -74,33 +73,40 @@
 *****************************************************************************/
 {
     ThreadInfo *inf;
+    BOOL self = FALSE;
 
     D(bug("%s(%u)\n", __FUNCTION__, thread));
 
     inf = GetThreadInfo(thread);
 
-    if (inf == NULL || inf->parent == NULL || inf->canceled == TRUE)
+    if (inf == NULL)
         return ESRCH;
+
+    // the thread sets finished under thread_sem and is gone soon after: until
+    // the semaphore is released an unfinished one has its task
+    ObtainSemaphore(&thread_sem);
+    if (inf->parent == NULL || inf->canceled == TRUE)
+    {
+        ReleaseSemaphore(&thread_sem);
+        return ESRCH;
+    }
 
     inf->canceled = TRUE;
 
-    // we might have to cancel the thread immediately
-    if (inf->canceltype == PTHREAD_CANCEL_ASYNCHRONOUS && inf->cancelstate == PTHREAD_CANCEL_ENABLE)
+    if (!inf->finished && inf->task)
     {
-        struct Task *task;
-
-        task = GET_THIS_TASK;
-
-        if (inf->task == task)
-            pthread_testcancel(); // cancel ourselves
+        // we might have to cancel the thread immediately
+        if (inf->task == GET_THIS_TASK
+            && inf->canceltype == PTHREAD_CANCEL_ASYNCHRONOUS && inf->cancelstate == PTHREAD_CANCEL_ENABLE)
+            self = TRUE;
         else
-            Signal(inf->task, SIGBREAKF_CTRL_C); // trigger the exception handler 
+            // trigger the exception handler, or end a timed wait
+            Signal(inf->task, SIGBREAKF_CTRL_C);
     }
-    else
-    {
-        // for the timed waits
-        Signal(inf->task, SIGBREAKF_CTRL_C);
-    }
+    ReleaseSemaphore(&thread_sem);
+
+    if (self)
+        pthread_testcancel(); // cancel ourselves
 
     return 0;
 }

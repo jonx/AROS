@@ -43,13 +43,19 @@
 *****************************************************************************/
 {
     ThreadInfo *inf;
-    struct Task *task;
+    int err = ESRCH;
 
     D(bug("%s(%u, %u, %p)\n", __FUNCTION__, thread, (unsigned)cpusetsize, cpuset));
 
     inf = GetThreadInfo(thread);
-    if (inf == NULL || (task = inf->task) == NULL || inf->finished)
+    if (inf == NULL)
         return ESRCH;
 
-    return _pthread_task_to_cpuset(task, cpusetsize, cpuset);
+    /* An unfinished thread has its task until the semaphore is released */
+    ObtainSemaphore(&thread_sem);
+    if (inf->task && !inf->finished)
+        err = _pthread_task_to_cpuset(inf->task, cpusetsize, cpuset);
+    ReleaseSemaphore(&thread_sem);
+
+    return err;
 }

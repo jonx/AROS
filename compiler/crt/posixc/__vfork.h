@@ -33,7 +33,6 @@ struct vfork_data
     int parent_cd_changed;
     BPTR parent_cd_lock;
     BPTR parent_curdir;
-    struct __env_item *parent_env_list;
     APTR parent_internalpool;
     int parent_numslots;
     fdesc **parent_fd_array;

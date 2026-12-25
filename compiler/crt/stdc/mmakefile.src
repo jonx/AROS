@@ -485,6 +485,7 @@ STDC := \
     __arc4random \
     __signal \
     __assert \
+    __stdc_env \
     __stdc_gmtoffset \
     __stdc_time \
     __stdc_startup \
@@ -641,7 +642,6 @@ STDCIO := \
     __stdcio_assert \
     __stdcio_dos64 \
     __stdcio_init \
-    __stdcio_env \
     __stdcio_environ \
     __stdio \
     clearerr \

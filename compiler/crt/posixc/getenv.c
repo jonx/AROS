@@ -4,10 +4,9 @@
     C99 function getenv().
 */
 
-#include <proto/exec.h>
-#include <proto/dos.h>
+#include <proto/stdcio.h>
 
-#include "__posixc_env.h"
+extern char *__stdcio_getenv(const char *name);
 
 /*****************************************************************************
 
@@ -29,10 +28,9 @@
         Pointer to the variable's value, or NULL on failure.
 
     NOTES
-        The returned contents of the environment variable is cached per
-        PosixCBase and per variable name. So the returned value is valid
-        and does not change until a next call to getenv with the same
-        PosixCBase and the same name.
+        The same function as stdcio.library's: the returned string stays
+        valid and does not change until the program ends. It must not be
+        modified.
 
     EXAMPLE
 
@@ -45,27 +43,5 @@
 
 ******************************************************************************/
 {
-    __env_item *var = NULL;
-    char  c;
-
-    /*
-      This will always return 0 if the var exists and EOF if it doesn't,
-      then we'll be able to retrieve the var length with IoErr()
-    */
-    if (!GetVar((char *)name, &c, 1, GVF_BINARY_VAR))
-    {
-        LONG len = IoErr();
-
-        var = __posixc_env_getvar(name, len+1); /* size == len + null-byte. */
-
-        if (var)
-        {
-            /* This should not fail, unless someone stole our variable */
-            /* FIXME: maybe this function should be atomic? */
-            GetVar((char *)name, var->value, len+1, GVF_BINARY_VAR);
-        }
-    }
-
-    return (var?var->value:NULL);
+    return __stdcio_getenv(name);
 } /* getenv */
-

@@ -16,18 +16,3 @@ char ***__posixc_get_environptr (void)
 {
     return __stdcio_get_environptr();
 }
-
-int __posixc_set_envlistptr (char ***envlistptr)
-{
-    return __stdcio_set_envlistptr(envlistptr);
-}
-
-char ***__posixc_get_envlistptr (void)
-{
-    return __stdcio_get_envlistptr();
-}
-
-__env_item *__posixc_env_getvar(const char *varname, int valuesize)
-{
-    return (__env_item *)__stdcio_env_getvar(varname, valuesize);
-}

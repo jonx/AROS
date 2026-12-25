@@ -8,6 +8,7 @@
 #include <proto/dos.h>
 
 #include <errno.h>
+#include <clib/stdc_protos.h>
 
 #include "__stdcio_intbase.h"
 
@@ -36,9 +37,10 @@
         When no memory is available errno will be set to ENOMEM.
 
     NOTES
-        The returned contents of the environment variable is cached per
-        StdCIOBase. So the returned value is valid and does not change
-        until a next call to getenv on the same StdCIOBase.
+        The returned string stays valid and does not change until the
+        program ends, whatever other calls to getenv(), setenv() or
+        unsetenv() any thread of the program makes. It must not be
+        modified.
 
     EXAMPLE
 
@@ -51,48 +53,40 @@
 
 ******************************************************************************/
 {
-    struct StdCIOIntBase *StdCIOBase =
-        (struct StdCIOIntBase *)__aros_getbase_StdCIOBase();
-    char  c;
+    char  small[256];
+    char *buffer = small, *result = NULL;
+    LONG  size = sizeof(small);
 
-    /*
-      This will always return 0 if the var exists and EOF if it doesn't,
-      then we'll be able to retrieve the var length with IoErr()
-    */
-    if (!GetVar((char *)name, &c, 1, GVF_BINARY_VAR))
+    for (;;)
     {
-        LONG len = IoErr();
+        LONG got = GetVar((char *)name, buffer, size, GVF_BINARY_VAR);
+        LONG length;
 
-        D(bug("[%s] %s: Variable found of size %d\n", STDCNAME, __func__, len));
-
-        if (len + 1 > StdCIOBase->varsize)
+        if (got < 0)
         {
-            if (StdCIOBase->envvar)
-                FreeMem(StdCIOBase->envvar, StdCIOBase->varsize);
-
-            StdCIOBase->envvar = AllocMem(len + 1, MEMF_ANY);
-            if (StdCIOBase->envvar == NULL)
-            {
-                StdCIOBase->varsize = 0;
-                errno = ENOMEM;
-                return NULL;
-            }
-            StdCIOBase->varsize = len + 1;
+            D(bug("[%s] %s: Variable not found\n", STDCNAME, __func__));
+            break;
         }
 
-        /* This should not fail, unless someone stole our variable */
-        /* FIXME: maybe this function should be atomic */
-        GetVar((char *)name, StdCIOBase->envvar, StdCIOBase->varsize, GVF_BINARY_VAR);
+        /* The whole length, which the variable may have changed since the
+           previous turn */
+        length = IoErr();
+        if (length < size)
+        {
+            result = __stdc_env_string(name, buffer, got);
+            break;
+        }
 
-        D(bug("[%s] %s: Got value \"%s\"\n", STDCNAME, __func__, StdCIOBase->envvar));
-
-        return (StdCIOBase->envvar);
+        if (buffer != small)
+            free(buffer);
+        size = length + 1;
+        buffer = malloc(size);
+        if (!buffer)
+            break;
     }
-    else
-    {
-        D(bug("[%s] %s: Variable not found\n", STDCNAME, __func__));
 
-        return NULL;
-    }
+    if (buffer && buffer != small)
+        free(buffer);
+
+    return result;
 } /* getenv */
-

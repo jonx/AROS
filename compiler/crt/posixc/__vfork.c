@@ -559,12 +559,6 @@ static void parent_enterpretendchild(struct vfork_data *udata)
     */
     __stdc_program_startup(udata->parent_newexitjmp, &udata->child_error);
 
-#if (0)
-    /* Remember and switch env var list */
-    udata->parent_env_list = __posixc_get_envlistptr();
-    __posixc_set_envlistptr(udata->child_posixcbase->PosixCBase.StdCIOBase->env_list);
-#endif
-
     /* Use the child's descriptor table for the pretend-child window, in this
        Task only, rather than mutating this base's own fd_array/fd_slots/
        internalpool in place or redirecting its owner.
@@ -624,11 +618,6 @@ static void parent_leavepretendchild(struct vfork_data *udata)
 
     /* Restore parent's StdCBase */
     PosixCBase->PosixCBase.StdCBase = udata->parent_stdcbase;
-
-#if (0)
-    /* Restore parent's env var list */
-    __posixc_set_envlistptr(udata->parent_env_list);
-#endif
 
     /* Stop using the child's descriptor table (see parent_enterpretendchild) */
     PosixCBase->fd_pretend_task = udata->parent_fd_task;

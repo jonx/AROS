@@ -316,6 +316,12 @@ void core_Switch(void)
         task->tc_State = TS_READY;
         Enqueue(&SysBase->TaskReady, &task->tc_Node);
 #if defined(__AROSEXEC_SMP__)
+        /*
+         * From here the task is the other CPUs' as well: one of them can run
+         * it, and it can end and be freed, before this CPU has dispatched
+         * another. core_Dispatch() must not look at it again.
+         */
+        FLAG_SCHEDEVICT_SET;
         KrnSpinUnLock(&PrivExecBase(SysBase)->TaskReadySpinLock);
 #endif
     }
@@ -344,6 +350,8 @@ void core_Switch(void)
         task->tc_State = TS_WAIT;
         Enqueue(&SysBase->TaskWait, &task->tc_Node);
 #if defined(__AROSEXEC_SMP__)
+        /* As above */
+        FLAG_SCHEDEVICT_SET;
         KrnSpinUnLock(&PrivExecBase(SysBase)->TaskWaitSpinLock);
 #endif
     }
@@ -380,7 +388,8 @@ struct Task *core_Dispatch(void)
      * and other CPUs send their requests for it here, so they are told
      * where "here" is before they can see TS_RUN.
      */
-    /* An evicted task is not looked at again: its memory may be gone */
+    /* A task that has left this CPU is not looked at again: another one may
+     * run it, or its memory may be gone */
     if (FLAG_SCHEDEVICT_ISSET)
         task = NULL;
 
@@ -416,15 +425,14 @@ struct Task *core_Dispatch(void)
 
     /*
      * Nothing on TaskReady for this CPU: carry on with the outgoing task if
-     * it is still ours. On SMP builds a task that core_Switch() put on
-     * TaskReady or TaskWait is on a list other CPUs take from; if one of
-     * them runs it by now it is TS_RUN again, but with that CPU's number.
+     * it is still ours. On SMP builds one that core_Switch() put on
+     * TaskReady or TaskWait is not (FLAG_SCHEDEVICT, above): another CPU may
+     * have run it since, and it can be in any state there, ending included.
      */
     if ((!newtask) && (task) && (task->tc_State != TS_WAIT)
 #if defined(__AROSEXEC_SMP__)
         && (task->tc_State != TS_READY) && (task->tc_State != TS_INVALID)
-        && ((task->tc_State != TS_RUN) || !GetIntETask(task) ||
-            (GetIntETask(task)->iet_CpuNumber == cpuNo))
+        && (!GetIntETask(task) || (GetIntETask(task)->iet_CpuNumber == cpuNo))
 #endif
         )
     {
@@ -444,6 +452,11 @@ struct Task *core_Dispatch(void)
                 task->tc_State = TS_RUN;
                 SET_THIS_TASK_LOCKED(task);
                 fromReady = TRUE;
+            }
+            else
+            {
+                /* Another CPU has sent it on in the meantime */
+                task = NULL;
             }
             KrnSpinUnLock(&PrivExecBase(SysBase)->TaskSpinningLock);
             KrnSpinUnLock(&PrivExecBase(SysBase)->TaskRunningSpinLock);

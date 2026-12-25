@@ -34,6 +34,7 @@ struct MenuTaskParams
     struct Task             *Caller;
     struct MsgPort          *MenuHandlerPort; /* filled in by MenuHandler task */
     BOOL                     success;
+    LONG                     done;            /* set last, by the MenuHandler task */
 };
 
 #ifdef SKINS

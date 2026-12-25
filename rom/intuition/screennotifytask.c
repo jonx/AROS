@@ -29,6 +29,7 @@ void DefaultScreennotifyHandler(struct ScreennotifyTaskParams *taskparams)
 {
     struct MsgPort          *port = NULL;
     BOOL                     success = FALSE;
+    struct Task             *caller = taskparams->Caller;
 
     if ((port  = CreateMsgPort()))
     {
@@ -41,7 +42,10 @@ void DefaultScreennotifyHandler(struct ScreennotifyTaskParams *taskparams)
         taskparams->success = TRUE;
     }
 
-    Signal(taskparams->Caller, SIGF_INTUITION);
+    /* taskparams is on the caller's stack: once done is set the caller
+     * may return, so it is not touched after the store */
+    __atomic_store_n(&taskparams->done, TRUE, __ATOMIC_RELEASE);
+    Signal(caller, SIGF_INTUITION);
 
     if (!success)
     {
@@ -82,6 +86,7 @@ BOOL InitDefaultScreennotifyHandler(struct IntuitionBase *IntuitionBase)
     params.intuitionBase = IntuitionBase;
     params.Caller    = FindTask(NULL);
     params.success   = FALSE;
+    params.done      = FALSE;
 
     SetSignal(0, SIGF_INTUITION);
 
@@ -94,7 +99,9 @@ BOOL InitDefaultScreennotifyHandler(struct IntuitionBase *IntuitionBase)
 
     if (task)
     {
-        Wait(SIGF_INTUITION);
+        /* a stray SIGF_INTUITION must not end the wait: see menutask.c */
+        while (!__atomic_load_n(&params.done, __ATOMIC_ACQUIRE))
+            Wait(SIGF_INTUITION);
 
         if (params.success)
         {

@@ -109,6 +109,7 @@ void DefaultMenuHandler(struct MenuTaskParams *taskparams)
     struct MenuHandlerData  *mhd = NULL;
     struct MsgPort          *port = NULL;
     BOOL                     success = FALSE;
+    struct Task             *caller = taskparams->Caller;
 
     if ((mhd = (struct MenuHandlerData *)AllocMem(sizeof(struct MenuHandlerData), MEMF_PUBLIC | MEMF_CLEAR)))
     {
@@ -123,7 +124,10 @@ void DefaultMenuHandler(struct MenuTaskParams *taskparams)
         taskparams->success = TRUE;
     }
 
-    Signal(taskparams->Caller, SIGF_INTUITION);
+    /* taskparams is on the caller's stack: once done is set the caller
+     * may return, so it is not touched after the store */
+    __atomic_store_n(&taskparams->done, TRUE, __ATOMIC_RELEASE);
+    Signal(caller, SIGF_INTUITION);
 
     if (!success)
     {
@@ -218,6 +222,7 @@ BOOL InitDefaultMenuHandler(struct IntuitionBase *IntuitionBase)
     params.intuitionBase = IntuitionBase;
     params.Caller    = FindTask(NULL);
     params.success   = FALSE;
+    params.done      = FALSE;
 
     SetSignal(0, SIGF_INTUITION);
 
@@ -237,7 +242,10 @@ BOOL InitDefaultMenuHandler(struct IntuitionBase *IntuitionBase)
 
     if (task)
     {
-        Wait(SIGF_INTUITION);
+        /* a SIGF_INTUITION sent for an earlier action can arrive here: the
+         * flag, not the signal, says the new task has finished starting */
+        while (!__atomic_load_n(&params.done, __ATOMIC_ACQUIRE))
+            Wait(SIGF_INTUITION);
 
         if (params.success)
         {

@@ -646,10 +646,14 @@ void DoSyncAction(void (*func)(struct IntuiActionMsg *, struct IntuitionBase *),
 
         ie.ie_Class = IECLASS_NULL;
 
-        if (!msg->done)
+        /* done is stored after the action's results, by a task that may
+         * run on another CPU; a SIGF_INTUITION can arrive for other reasons
+         * (this port's reply, a stray from an earlier action), so the
+         * flag, not the signal, ends the wait */
+        if (!__atomic_load_n(&msg->done, __ATOMIC_ACQUIRE))
         {
             DoIO((APTR)&req);
-            while (!msg->done)
+            while (!__atomic_load_n(&msg->done, __ATOMIC_ACQUIRE))
             {
                 Wait(SIGF_INTUITION);
             }
@@ -721,11 +725,15 @@ void HandleIntuiActions(struct IIHData *iihdata,
 
         if (am->task)
         {
-            /* am is on the waiter's stack; done = TRUE lets it go */
+            /* am is on the waiter's stack; done = TRUE lets it go, and the
+             * release store publishes the action's results with it. A
+             * waiter on another CPU may return before the signal arrives,
+             * so am is not read after the store. Forbid() keeps a waiter
+             * on this CPU from running between the two. */
             struct Task *waiter = am->task;
 
             Forbid();
-            am->done = TRUE;
+            __atomic_store_n(&am->done, TRUE, __ATOMIC_RELEASE);
             Signal(waiter, SIGF_INTUITION);
             Permit();
         }

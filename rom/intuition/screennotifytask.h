@@ -30,6 +30,7 @@ struct ScreennotifyTaskParams
     struct Task             *Caller;
     struct MsgPort          *ScreennotifyHandlerPort; /* filled in by ScreennotifyHandler task */
     BOOL                     success;
+    LONG                     done;                    /* set last, by the handler task */
 };
 
 #endif /* SCREENNOTIFYTASK_H */
